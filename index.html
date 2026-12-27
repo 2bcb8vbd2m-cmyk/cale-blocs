@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Cale Blocs</title>
+<meta name="claude:search" content="Cale Blocs est un puzzle de blocs : on fait glisser des pièces sur une grille de huit cases sur huit pour compléter des lignes et des colonnes. Sans publicité, avec annulation de coup et tirage équitable.">
+<style>
+:root{box-sizing:border-box;color-scheme:light;--bg:#e3f1f0;--ink:#102f3f;--grid:#b9d6d6;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0c1f2b;--ink:#e5f3f3;--grid:#1d4050}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0c1f2b;--ink:#e5f3f3;--grid:#1d4050}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;text-align:center;user-select:none;-webkit-user-select:none}
+main{max-width:400px;margin:auto;padding:14px}
+#score{font-size:48px;font-weight:800;margin:0}
+p{margin:4px;min-height:22px}
+#board,.p{display:grid;gap:3px}
+#board{grid-template-columns:repeat(8,1fr)}
+#board b{aspect-ratio:1;border-radius:5px;background:var(--grid)}
+#hand{display:flex;justify-content:space-around;align-items:center;height:130px}
+.slot{width:33%;height:100%;display:flex;align-items:center;justify-content:center;touch-action:none}
+.p i{border-radius:4px}
+.drag{position:fixed;pointer-events:none;z-index:9;opacity:.85}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:12px 16px;margin:4px;background:#17637a;color:#fff}
+button:disabled{opacity:.4}
+</style>
+</head>
+<body>
+<main>
+<p id="best"></p>
+<div id="score"></div>
+<p id="msg"></p>
+<div id="board"></div>
+<div id="hand"></div>
+<button id="undo"></button><button id="new">Nouvelle partie</button>
+</main>
+<script>
+const SH=["1","11","111","1111","11111","11|11","111|111|111","111|111","10|11","10|10|11","01|01|11","111|010","110|011","011|110","100|100|111"].map(s=>s.split("|").flatMap((r,y)=>[...r].flatMap((c,x)=>c=="1"?[[x,y]]:[])));
+const COL=["#ef6a4c","#f4b23c","#2bb3a3","#4a8fe0","#9a6fd0","#e25c8e","#6cb544"];
+const $=id=>document.getElementById(id),R=n=>Math.random()*n|0;
+let g,hand,score,combo,past=[],best=0;
+try{best=+localStorage.getItem("cale")||0}catch(e){}
+const rot=s=>{const h=Math.max(...s.map(c=>c[1]));return s.map(([x,y])=>[h-y,x])};
+const fits=(b,s,x,y)=>s.every(([i,j])=>x+i>=0&&x+i<8&&y+j>=0&&y+j<8&&!b[(y+j)*8+x+i]);
+function put(b,s,x,y,c){
+ const n=b.slice();s.forEach(([i,j])=>n[(y+j)*8+x+i]=c);
+ const full=[];
+ for(let a=0;a<8;a++){
+  const row=[...Array(8)].map((_,k)=>a*8+k),col=[...Array(8)].map((_,k)=>k*8+a);
+  for(const l of [row,col])if(l.every(k=>n[k]))full.push(l);
+ }
+ full.flat().forEach(k=>n[k]=0);
+ return[n,full.length];
+}
+const spots=(b,s)=>[...Array(64).keys()].filter(k=>fits(b,s,k%8,k/8|0));
+function solvable(b,list,budget={n:4000}){
+ if(!list.length)return true;
+ return list.some((p,i)=>spots(b,p.s).some(k=>budget.n-->0&&solvable(put(b,p.s,k%8,k/8|0,1)[0],list.filter((_,j)=>j!=i),budget)));
+}
+function deal(){
+ const make=()=>{let s=SH[R(SH.length)];for(let r=R(4);r--;)s=rot(s);return{s,c:COL[R(COL.length)]}};
+ for(let t=0;t<60;t++){const h=[make(),make(),make()];if(solvable(g,h))return h}
+ return[0,1,2].map(()=>({s:SH[0],c:COL[R(COL.length)]}));
+}
+function start(){g=Array(64).fill(0);score=0;combo=0;past=[];hand=deal();draw()}
+function shape(p,size){
+ const d=document.createElement("div");d.className="p";
+ const w=Math.max(...p.s.map(c=>c[0]))+1;
+ d.style.gridTemplate=`repeat(5,auto)/repeat(${w},${size}px)`;
+ d.style.gridTemplateRows=`repeat(${Math.max(...p.s.map(c=>c[1]))+1},${size}px)`;
+ for(const[x,y]of p.s){const i=document.createElement("i");i.style.cssText=`grid-area:${y+1}/${x+1};background:${p.c}`;d.append(i)}
+ return d;
+}
+function draw(msg){
+ $("board").innerHTML=g.map(c=>`<b style="${c?"background:"+c:""}"></b>`).join("");
+ $("hand").innerHTML="";
+ hand.forEach((p,i)=>{const s=document.createElement("div");s.className="slot";if(p){s.append(shape(p,19));s.onpointerdown=e=>grab(e,i)}$("hand").append(s)});
+ const over=!hand.some(p=>p&&spots(g,p.s).length);
+ $("score").textContent=score;
+ if(score>best){best=score;try{localStorage.setItem("cale",best)}catch(e){}}
+ $("best").textContent="Record : "+best;
+ $("msg").textContent=over?"Cale pleine ! "+(past.length?"Annule ou recommence.":"Recommence."):msg||"Complète des lignes et des colonnes.";
+ $("undo").textContent="Annuler";
+ $("undo").disabled=!past.length;
+}
+function grab(e,i){
+ e.preventDefault();
+ const p=hand[i],size=($("board").clientWidth+3)/8,el=shape(p,size-3);
+ el.classList.add("drag");document.body.append(el);
+ const w=el.offsetWidth,h=el.offsetHeight;let at=null;
+ const cells=$("board").children;
+ const move=m=>{
+  const l=m.clientX-w/2,t=m.clientY-h-50,r=$("board").getBoundingClientRect();
+  el.style.left=l+"px";el.style.top=t+"px";
+  const x=Math.round((l-r.left)/size),y=Math.round((t-r.top)/size);
+  at=fits(g,p.s,x,y)?[x,y]:null;
+  g.forEach((c,k)=>{cells[k].style.background=c||""});
+  if(at)p.s.forEach(([a,b])=>cells[(y+b)*8+x+a].style.background=p.c+"77");
+ };
+ const end=u=>{
+  removeEventListener("pointermove",move);removeEventListener("pointerup",end);removeEventListener("pointercancel",end);
+  el.remove();
+  if(!at||u.type!="pointerup")return draw();
+  past.push({g,hand:hand.slice(),score,combo});
+  const[n,lines]=put(g,p.s,at[0],at[1],p.c);
+  g=n;hand[i]=null;combo=lines?combo+1:0;
+  score+=p.s.length+lines*lines*10*(combo||1);
+  if(hand.every(q=>!q))hand=deal();
+  draw(lines?(combo>1?`Combo x${combo} !`:"Bien joué !"):"");
+ };
+ addEventListener("pointermove",move);addEventListener("pointerup",end);addEventListener("pointercancel",end);
+ move(e);
+}
+$("undo").onclick=()=>{if(!past.length)return;({g,hand,score,combo}=past.pop());draw()};
+$("new").onclick=start;
+start();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
